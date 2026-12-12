@@ -280,6 +280,19 @@ export function investedByInstrument(flows, asOf = '9999-12-31') {
   return out;
 }
 
+// Value to store for a bonds component when the user typed nothing. Bonds follow the invested amount
+// and keep any manual excess entered earlier (e.g. coupons reinvested in new bonds: value above
+// invested, invested untouched). `key` = `${account}|${currency}|bonds`, `last` = latest value row
+// or undefined. Returns null when there is nothing to write.
+export function bondAutoValue(flows, key, last, date) {
+  const invNow = investedByInstrument(flows, date).get(key) || 0;
+  const excess = last ? last.value_minor - (investedByInstrument(flows, last.date).get(key) || 0) : 0;
+  const target = invNow + excess;
+  if (target <= 0) return null;
+  if (last && last.value_minor === target && last.date === date) return null;
+  return target;
+}
+
 // One record per (account, currency, instrument) with invested, value and the date of the last value.
 function brokerCells(model, asOf) {
   const inv = investedByInstrument(model.broker_flows, asOf);

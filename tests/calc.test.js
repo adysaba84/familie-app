@@ -175,7 +175,7 @@ test('staleAccounts: exactly 30 days is not stale', () => eq(staleAccounts({ ...
 
 // ---- M3 additions ----
 import {
-  addDays, investedByInstrument, brokerGroups, brokerSeries, accountValueRon, accountNetFlowsRon, lastValueDate, currencyBreakdown,
+  addDays, investedByInstrument, bondAutoValue, brokerGroups, brokerSeries, accountValueRon, accountNetFlowsRon, lastValueDate, currencyBreakdown,
 } from '../js/calc.js';
 import { formatWhole } from '../js/money.js';
 
@@ -202,6 +202,24 @@ test('bonds without a value row stay at investment value', () => {
 test('a bond value row overrides the invested default', () => {
   const m = { ...m3, broker_values: [...m3.broker_values, { date: '2026-03-01', account_id: 'xtb', currency: 'EUR', instrument: 'bonds', value_minor: 41000 }] };
   eq(brokerGroups(m, '2026-03-31', 'platform')[0].value, 95000 + 41000);
+});
+test('bondAutoValue: follows invested when no manual value exists', () => {
+  eq(bondAutoValue(m3.broker_flows, 'xtb|EUR|bonds', undefined, '2026-03-01'), 40000);
+  eq(bondAutoValue(m3.broker_flows, 'xtb|EUR|stocks_etf', undefined, '2026-03-01'), 90000); // same maths, any key
+  eq(bondAutoValue([], 'xtb|EUR|bonds', undefined, '2026-03-01'), null);
+});
+test('bondAutoValue: keeps a manual excess (reinvested coupons) when invested grows', () => {
+  const last = { date: '2026-03-01', value_minor: 41500 }; // invested was 40000 -> excess 1500
+  const flows = [...m3.broker_flows, { date: '2026-03-10', account_id: 'xtb', currency: 'EUR', instrument: 'bonds', amount_minor: 10000, direction: 'in' }];
+  eq(bondAutoValue(flows, 'xtb|EUR|bonds', last, '2026-03-15'), 51500);
+});
+test('bondAutoValue: nothing to write when the same value is already stored for that date', () => {
+  eq(bondAutoValue(m3.broker_flows, 'xtb|EUR|bonds', { date: '2026-03-01', value_minor: 41500 }, '2026-03-01'), null);
+});
+test('bond value above invested raises the value, not the invested amount', () => {
+  const m = { ...m3, broker_values: [...m3.broker_values, { date: '2026-03-01', account_id: 'xtb', currency: 'EUR', instrument: 'bonds', value_minor: 41500 }] };
+  const g = brokerGroups(m, '2026-03-31', 'platform')[0];
+  eq(g.invested, 130000); eq(g.value, 95000 + 41500);
 });
 test('brokerGroups by instrument is in RON, by currency is native', () => {
   const ins = brokerGroups(m3, '2026-03-31', 'instrument');

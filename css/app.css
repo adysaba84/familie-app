@@ -70,6 +70,7 @@ a.btn{display:flex;align-items:center;justify-content:center;gap:6px}
 .tbl{font-size:13px}
 .tbl .h,.tbl .r{display:grid;grid-template-columns:1fr 74px 74px 48px;gap:6px;padding:10px 14px;align-items:center}
 .tbl.v2 .h,.tbl.v2 .r{grid-template-columns:1fr 120px}
+.tbl.v3 .h,.tbl.v3 .r{grid-template-columns:minmax(0,1fr) 88px 96px}
 .tbl .h{padding:8px 14px;font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.4px;border-bottom:1px solid var(--line)}
 .tbl .r{border-bottom:1px solid var(--line2)}
 .tbl .r:last-child{border-bottom:0}
