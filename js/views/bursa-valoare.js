@@ -1,5 +1,5 @@
 import { h } from '../dom.js';
-import { investedByInstrument, latestBrokerValues, toRon, accountNetFlowsRon, lastValueDate, addDays } from '../calc.js';
+import { investedByInstrument, latestBrokerValues, toRon, accountNetFlowsRon, lastValueDate, addDays, bondAutoValue } from '../calc.js';
 import { parseAmount } from '../money.js';
 import { SPACE_LABEL } from '../schema.js';
 import { closeHead, frame, guarded, loading, lei, signed, fmtNative, shortDate } from '../ui.js';
@@ -15,7 +15,8 @@ const fresh = (app) => ({ space: app.space, accountId: null, date: app.today(), 
 export function startValoare(app, accountId) { form = { ...fresh(app), accountId: accountId || null }; }
 
 // "Bursă · introducere" (2/2): account value on a date, one input per currency x instrument.
-// Bonds (incl. titluri de stat) are entered at investment value, so they are not typed here.
+// Bonds (incl. titluri de stat) default to investment value, but a higher value can be typed
+// (e.g. coupons reinvested in new bonds) without changing the invested amount.
 export async function bursaValoareView(app) {
   loading();
   if (!form || !app.spaces.includes(form.space)) form = fresh(app);
@@ -49,12 +50,14 @@ export async function bursaValoareView(app) {
     const keyOf = (p) => `${acc.id}|${p.ccy}|${p.instr}`;
     const lastOf = (p) => latest.get(keyOf(p));
     const investedOf = (p) => invested.get(keyOf(p)) || 0;
-    // value used for the preview: bonds at invested > typed > last known
+    const typed = (p) => { const t = form.entered[keyOf(p)]; return t == null || t === '' ? null : parseAmount(t); };
+    const bondAuto = (p) => bondAutoValue(m.broker_flows, keyOf(p), lastOf(p), form.date);
+    // value used for the preview: typed > (bonds: followed invested + earlier excess) > last known
     const effective = (p) => {
-      if (p.instr === 'bonds') return investedOf(p);
-      const t = form.entered[keyOf(p)];
-      const parsed = t == null || t === '' ? null : parseAmount(t);
-      return parsed != null ? parsed : (lastOf(p) ? lastOf(p).value_minor : 0);
+      const parsed = typed(p);
+      if (parsed != null) return parsed;
+      if (p.instr === 'bonds') { const a = bondAuto(p); if (a != null) return a; }
+      return lastOf(p) ? lastOf(p).value_minor : p.instr === 'bonds' ? investedOf(p) : 0;
     };
 
     const preview = h('section', { class: 'panel', style: 'border-radius:10px;font-size:13px' });
@@ -81,19 +84,17 @@ export async function bursaValoareView(app) {
     for (const p of list) {
       if (p.ccy !== curCcy) { rows.push(h('div', { class: 'grp' }, p.ccy)); curCcy = p.ccy; }
       const lv = lastOf(p);
-      const sub = p.instr === 'bonds' ? 'la valoarea de investiție'
-        : lv ? `ultima: ${fmtNative(lv.value_minor, p.ccy, { unit: false, cents: true })} · ${shortDate(lv.date)}` : 'fără valoare anterioară';
+      const isBond = p.instr === 'bonds';
+      const lastTxt = lv ? `ultima: ${fmtNative(lv.value_minor, p.ccy, { unit: false, cents: true })} · ${shortDate(lv.date)}` : 'fără valoare anterioară';
+      // bonds: show invested next to the value, so a value above invested (reinvested coupons) is visible
+      const sub = isBond ? `investit ${fmtNative(investedOf(p), p.ccy, { unit: false, cents: true })} · ${lv ? lastTxt : 'implicit la valoarea investită'}` : lastTxt;
       const left = h('span', { style: 'display:flex;flex-direction:column' }, h('span', {}, INSTRUMENT_LABEL[p.instr]), h('span', { class: 'xs muted' }, sub));
-      if (p.instr === 'bonds') {
-        rows.push(h('div', { class: 'valrow' }, left, h('span', { class: 'ro' }, fmtNative(investedOf(p), p.ccy))));
-      } else {
-        const input = h('input', {
-          class: 'input', inputmode: 'decimal', 'aria-label': `${INSTRUMENT_LABEL[p.instr]} în ${p.ccy}`, value: form.entered[keyOf(p)] || '',
-          placeholder: lv ? fmtNative(lv.value_minor, p.ccy, { unit: false, cents: true }) : '0',
-        });
-        input.addEventListener('input', () => { form.entered[keyOf(p)] = input.value; err.textContent = ''; updatePreview(); });
-        rows.push(h('div', { class: 'valrow' }, left, input));
-      }
+      const input = h('input', {
+        class: 'input', inputmode: 'decimal', 'aria-label': `${INSTRUMENT_LABEL[p.instr]} în ${p.ccy}`, value: form.entered[keyOf(p)] || '',
+        placeholder: lv ? fmtNative(lv.value_minor, p.ccy, { unit: false, cents: true }) : isBond ? fmtNative(investedOf(p), p.ccy, { unit: false, cents: true }) : '0',
+      });
+      input.addEventListener('input', () => { form.entered[keyOf(p)] = input.value; err.textContent = ''; updatePreview(); });
+      rows.push(h('div', { class: 'valrow' }, left, input));
     }
 
     const addCcy = h('select', { class: 'input', 'aria-label': 'Valută' }, ...CURRENCIES.map((c) => h('option', { value: c }, c)));
@@ -104,13 +105,12 @@ export async function bursaValoareView(app) {
     const save = async (e) => {
       const writes = [];
       for (const p of list) {
-        if (p.instr === 'bonds') {
-          const inv = investedOf(p), lv = lastOf(p);
-          if (inv !== 0 && (!lv || lv.value_minor !== inv || lv.date !== form.date)) writes.push({ p, value: inv });
+        const t = form.entered[keyOf(p)];
+        if (t == null || t === '') {
+          // bonds with nothing typed follow the invested amount (plus any earlier manual excess)
+          if (p.instr === 'bonds') { const a = bondAuto(p); if (a != null) writes.push({ p, value: a }); }
           continue;
         }
-        const t = form.entered[keyOf(p)];
-        if (t == null || t === '') continue;
         const v = parseAmount(t);
         if (v == null || v < 0) { err.textContent = `Valoare invalidă la ${INSTRUMENT_LABEL[p.instr]} ${p.ccy}.`; return; }
         writes.push({ p, value: v });

@@ -27,18 +27,20 @@ export async function bursaView(app) {
 
     const tbl = rows.length === 0
       ? h('p', { class: 'muted', style: 'padding:14px' }, 'Nicio sumă introdusă încă. Începe cu „Sumă investită”.')
-      : h('div', { class: 'tbl v2' },
-        h('div', { class: 'h' }, h('span', {}, TABS.find((t) => t[0] === by)[1]), h('span', { style: 'text-align:right' }, 'Valoare')),
+      : h('div', { class: 'tbl v3' },
+        h('div', { class: 'h' }, h('span', {}, TABS.find((t) => t[0] === by)[1]), h('span', { style: 'text-align:right' }, 'Investit'), h('span', { style: 'text-align:right' }, 'Valoare')),
         ...rows.flatMap((g) => {
           const [name, sub] = label(g);
           const sd = staleDays(g);
           const old = sd != null && sd > STALE_DAYS;
           const main = h('div', { class: 'r' },
             h('span', { class: 'nm' }, h('b', {}, name), h('span', { class: 'xs ' + (old ? 'neg' : 'muted') }, old ? `valoare veche: ${sd} zile` : sub)),
+            h('span', { class: 'n muted' }, fmtNative(g.invested, g.currency)),
             h('span', { class: 'n' }, fmtNative(g.value, g.currency)));
           // platform rows that hold several instruments get one indented row per instrument
           const subs = by === 'platform' && g.parts.length > 1 ? g.parts.map((p) => h('div', { class: 'r sub' },
             h('span', { class: 'nm' }, h('span', {}, INSTRUMENT_LABEL[p.instrument])),
+            h('span', { class: 'n muted' }, fmtNative(p.invested, g.currency)),
             h('span', { class: 'n' }, fmtNative(p.value, g.currency)))) : [];
           return [main, ...subs];
         }));
@@ -50,6 +52,7 @@ export async function bursaView(app) {
         h('section', { class: 'panel' },
           h('div', {}, h('span', { class: 'up xs' }, 'Valoare'), h('b', { style: 'font-size:22px' }, lei(s.valueRon), ' ', h('small', { class: 'muted', style: 'font-size:13px;font-weight:400' }, 'lei')),
             h('span', { class: 'xs muted mono' }, eurApprox(m, s.valueRon, today)),
+            h('span', { class: 'sm muted' }, 'Investit ', h('b', { class: 'mono', style: 'font-weight:500' }, lei(s.investedRon)), ' lei'),
             h('span', { class: 'xs muted' }, 'Fără câștig sau randament până avem depunerile cu data reală.'))),
         h('div', { class: 'seg', style: 'grid-template-columns:repeat(3,minmax(0,1fr))', role: 'tablist', 'aria-label': 'Grupare' },
           ...TABS.map(([k, name]) => h('button', { role: 'tab', 'aria-selected': String(by === k), class: by === k ? 'on' : '', onclick: () => { by = k; app.rerender(); } }, name))),
